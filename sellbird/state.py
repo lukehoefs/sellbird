@@ -687,7 +687,7 @@ DEAL_TEXT_MAX = 300
 DEAL_NOTES_MAX = 4000
 AGENT_LOG_KEEP = 5000
 
-BRAIN_PROVIDERS = ("claude", "codex")
+BRAIN_PROVIDERS = ("claude", "codex", "gateway")  # gateway: LHTech fork
 _USAGE_LOG_COLUMN = {"claude": "claude_calls", "codex": "codex_calls"}
 
 # When a company was last profiled: the newer of the explicit check stamp
@@ -3457,6 +3457,14 @@ class StateManager:
 
     async def get_usage_today(self, provider: str = "claude") -> int:
         """Brain calls made today on one provider's subscription."""
+        if provider not in _USAGE_LOG_COLUMN:
+            # gateway (LHTech fork): counted from usage_events, no extra column.
+            async with self._connect() as db:
+                async with db.execute(
+                    "SELECT COUNT(*) FROM usage_events WHERE provider = ? "
+                    "AND date(created_at) = date('now')", (provider,)
+                ) as cursor:
+                    return (await cursor.fetchone())[0] or 0
         column = _USAGE_LOG_COLUMN[provider]
         today = date.today().isoformat()
         async with self._connect() as db:

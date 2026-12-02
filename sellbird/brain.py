@@ -40,7 +40,7 @@ _NON_RETRYABLE_PATTERNS = (
 )
 
 
-PROVIDER_LABELS = {"claude": "Claude", "codex": "Codex"}
+PROVIDER_LABELS = {"claude": "Claude", "codex": "Codex", "gateway": "AI gateway"}
 
 # Settings key holding the brain's last health transition, for `sellbird
 # status` and the dashboard: {"provider", "status": "ok"|"paused", "reason",
@@ -96,6 +96,13 @@ def _read_knowledge(folder: str, name: str) -> str:
         return read_user_text(shipped / folder / f"{name}.md")
 
 
+class _NoQuota:
+    """No subscription gauge (gateway): the daily call budget applies."""
+
+    async def get_utilization(self):
+        return None
+
+
 class Brain:
     def __init__(self, state: StateManager, brain_config=None, transport=None):
         """``transport``, when given, replaces the Claude and Codex CLIs: an
@@ -124,7 +131,13 @@ class Brain:
         self._usage_limited_until = 0.0
         self._usage_pause_recorded = False
         self._status_synced = False
-        if self.provider == "codex":
+        if self.provider == "gateway":
+            # LHTech fork: an OpenAI-compatible API through the transport seam.
+            from sellbird.gateway import GatewayTransport
+            if self.transport is None:
+                self.transport = GatewayTransport.from_env(self.model, state=state)
+            self.quota = _NoQuota()
+        elif self.provider == "codex":
             from sellbird.codex import CodexClient, CodexQuotaClient
             self.codex = CodexClient(
                 model=self.model, reasoning_effort=self.config.reasoning_effort
@@ -166,6 +179,8 @@ class Brain:
         PROVIDER_RECHECK_SECONDS, so a persistent problem doesn't start
         runtimes every heartbeat.
         """
+        if self.transport is not None:
+            return self.paused_reason
         if self.provider != "codex":
             return await self._claude_preflight()
         from sellbird.codex import CodexError
