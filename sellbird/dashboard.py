@@ -4690,6 +4690,8 @@ def _check_loopback_bind(host: str) -> str:
     name = (host or "").strip().lower()
     if name.startswith("[") and name.endswith("]"):
         name = name[1:-1]
+    if name == "0.0.0.0" and auth.public_host():
+        return name  # LHTech fork: inside a container, behind the reverse proxy
     if not auth.is_loopback(name):
         raise DashboardSetupError(
             f"Refusing to listen on {host!r}: the dashboard only listens on this machine "
@@ -4703,6 +4705,8 @@ def dashboard_url(host: str = "127.0.0.1", port: int = 5555) -> str:
     never send to the server (so it stays out of logs and Referer); the
     page moves it to sessionStorage and strips it from the address bar."""
     name = _check_loopback_bind(host)
+    if auth.public_host():
+        return f"https://{auth.public_host()}/#token={token_store.get()}"
     try:
         if ipaddress.ip_address(name).version == 6:
             name = f"[{name}]"
@@ -4772,7 +4776,8 @@ def start_dashboard(host: str = "127.0.0.1", port: int = 5555):
         print("  Windows: the token file is protected by your folder's permissions,")
         print("  not POSIX file modes.\n")
     from sellbird import dashboard_instance
-    dashboard_instance.write(DB_PATH.parent, host=bind, port=port, instance=INSTANCE_ID)
+    dashboard_instance.write(DB_PATH.parent, host="127.0.0.1" if bind == "0.0.0.0" else bind,
+                             port=port, instance=INSTANCE_ID)
     try:
         uvicorn.run(app, host=bind, port=port, log_level="warning",
                     proxy_headers=False, server_header=False, date_header=False)
