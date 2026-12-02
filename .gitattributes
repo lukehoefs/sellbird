@@ -1,0 +1,2 @@
+# LHTech fork: shell scripts run in Linux containers.
+*.sh text eol=lf

@@ -713,13 +713,17 @@ class BrainConfig(BaseModel):
     your own Claude Code / Codex settings are never read or changed.
     """
 
-    provider: str = "claude"
+    # validate_default: the LHTech override below also applies with no brain: section.
+    provider: str = Field(default="claude", validate_default=True)
     model: str = ""  # empty = the provider's own default
     reasoning_effort: str = ""  # codex only; empty = model default
 
     @field_validator("provider", mode="before")
     @classmethod
     def _valid_provider(cls, v) -> str:
+        # LHTech fork: a hosted instance pins its provider in the environment,
+        # so a client's own config or training can't switch it.
+        v = os.getenv("SELLBIRD_BRAIN_PROVIDER", "").strip() or v
         v = str(v or "claude").strip().lower()
         if v not in BRAIN_PROVIDERS:
             raise ValueError(

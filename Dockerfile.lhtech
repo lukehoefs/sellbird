@@ -1,0 +1,49 @@
+# LHTech Sales: one Sellbird instance per client, behind Traefik on Coolify.
+#
+# Differs from the upstream Dockerfile on purpose (kept separate so upstream
+# merges stay clean):
+# - thinks through the AI gateway (brain.provider: gateway), so no Claude CLI;
+# - a regular (non-editable) install, so all config, knowledge and data live
+#   in SELLBIRD_HOME (one volume per client), seeded on first start;
+# - the dashboard listens on 0.0.0.0 inside the container and answers only to
+#   SELLBIRD_PUBLIC_HOST (plus loopback);
+# - no Chromium: Playwright is only used by the LinkedIn integration.
+#
+# Required env per client: SELLBIRD_PUBLIC_HOST, SELLBIRD_GATEWAY_URL,
+# SELLBIRD_GATEWAY_KEY, SELLBIRD_GATEWAY_MODEL. See docs/lhtech-hosting.md.
+
+FROM python:3.12-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    SELLBIRD_HOME=/srv/sellbird \
+    SELLBIRD_BRAIN_PROVIDER=gateway
+
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tini \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /build
+COPY requirements.txt .
+RUN pip install -r requirements.txt
+COPY pyproject.toml README.md LICENSE NOTICE sellbird.yaml .env.example ./
+COPY sellbird/ sellbird/
+COPY harvey/ harvey/
+COPY prompts/ prompts/
+COPY skills/ skills/
+RUN pip install --no-deps . && rm -rf /build
+
+COPY --chmod=755 docker/lhtech-entrypoint.sh /usr/local/bin/lhtech-entrypoint
+
+RUN groupadd --gid 1000 sellbird \
+    && useradd --create-home --uid 1000 --gid 1000 sellbird \
+    && mkdir -p /srv/sellbird && chown sellbird:sellbird /srv/sellbird
+USER sellbird
+WORKDIR /srv/sellbird
+VOLUME ["/srv/sellbird"]
+EXPOSE 5555
+
+HEALTHCHECK --interval=1m --timeout=10s --start-period=1m --retries=3 \
+  CMD python -c "import socket; socket.create_connection(('127.0.0.1', 5555), timeout=5).close()"
+
+ENTRYPOINT ["tini", "--", "lhtech-entrypoint"]

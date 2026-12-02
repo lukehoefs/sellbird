@@ -1,0 +1,20 @@
+# Build context for Dockerfile.lhtech only (BuildKit reads <Dockerfile>.dockerignore).
+**
+!requirements.txt
+!pyproject.toml
+!README.md
+!LICENSE
+!NOTICE
+!sellbird.yaml
+!.env.example
+!sellbird/
+!sellbird/**
+!harvey/
+!harvey/**
+!prompts/
+!prompts/**
+!skills/
+!skills/**
+!docker/lhtech-entrypoint.sh
+**/__pycache__
+**/*.pyc

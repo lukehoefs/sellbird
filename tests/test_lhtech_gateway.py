@@ -134,3 +134,23 @@ async def test_usage_today_counts_gateway_events(tmp_path):
     await state.record_usage_event(agent="writer", provider="gateway", model="m")
     assert await state.get_usage_today(provider="gateway") == 2
     assert await state.get_usage_today(provider="claude") == 0
+
+
+def test_env_pins_the_provider_over_config(monkeypatch):
+    monkeypatch.setenv("SELLBIRD_BRAIN_PROVIDER", "gateway")
+    assert BrainConfig().provider == "gateway"
+    assert BrainConfig(provider="claude").provider == "gateway"
+
+
+def test_without_the_env_config_decides(monkeypatch):
+    monkeypatch.delenv("SELLBIRD_BRAIN_PROVIDER", raising=False)
+    assert BrainConfig().provider == "claude"
+    assert BrainConfig(provider="codex").provider == "codex"
+
+
+def test_load_brain_config_honours_the_env(monkeypatch, tmp_path):
+    from sellbird.config import load_brain_config
+    cfg = tmp_path / "sellbird.yaml"
+    cfg.write_text("brain:\n  provider: claude\n", encoding="utf-8")
+    monkeypatch.setenv("SELLBIRD_BRAIN_PROVIDER", "gateway")
+    assert load_brain_config(str(cfg)).provider == "gateway"
