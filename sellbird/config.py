@@ -941,6 +941,7 @@ class EnvConfig(BaseModel):
     scavio_api_key: str = ""
     tinyfish_api_key: str = ""
     leadocean_api_key: str = ""   # LHTech fork
+    leadocean_filters: str = ""   # LHTech fork: JSON object of fixed filters
     reoon_api_key: str = ""
     zerobounce_api_key: str = ""
     # Native mail providers (channels.email.provider: gmail | smtp)
@@ -1088,6 +1089,7 @@ def load_env() -> EnvConfig:
         scavio_api_key=os.getenv("SCAVIO_API_KEY", "").strip(),
         tinyfish_api_key=os.getenv("TINYFISH_API_KEY", "").strip(),
         leadocean_api_key=os.getenv("LEADOCEAN_API_KEY", "").strip(),
+        leadocean_filters=os.getenv("LEADOCEAN_FILTERS", "").strip(),
         reoon_api_key=os.getenv("REOON_API_KEY", "").strip(),
         zerobounce_api_key=os.getenv("ZEROBOUNCE_API_KEY", "").strip(),
         gmail_client_id=os.getenv("GMAIL_CLIENT_ID", "").strip(),

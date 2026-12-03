@@ -135,3 +135,34 @@ def test_default_provider_from_env():
     out = subprocess.run([sys.executable, "-c", code], env=env,
                          capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "leadocean"
+
+
+def test_keywords_keep_and_in_industry_labels():
+    assert keywords_for("Food and Beverage Manufacturing (Dairy Product Manufacturing, pet food)") == [
+        "Food and Beverage Manufacturing", "Dairy Product Manufacturing", "pet food"]
+    assert keywords_for("Paper and Forest Product Manufacturing") == [
+        "Paper and Forest Product Manufacturing"]
+
+
+def test_instance_filters_merged_into_every_search():
+    env = {**ENV, "leadocean_filters":
+           '{"employeeRange": ["501-1000", "10001+"], "hqCountry": ["US"],'
+           ' "excludeKeywords": ["Truck Transportation", "3PL"]}'}
+    body = LeadOcean().body(DiscoveryQuery(term="Chemical Manufacturing",
+                                           location="Canada"), env)
+    assert body["employeeRange"] == ["501-1000", "10001+"]
+    assert body["excludeKeywords"] == ["Truck Transportation", "3PL"]
+    assert body["hqCountry"] == ["US"]          # the instance filter wins
+    assert body["keywords"] == ["Chemical Manufacturing"]
+
+
+@pytest.mark.parametrize("raw", ["{not json", "[1, 2]"])
+def test_bad_instance_filters_stop_the_run(raw):
+    with pytest.raises(ProviderExhausted):
+        LeadOcean().body(DiscoveryQuery(term="x"), {**ENV, "leadocean_filters": raw})
+
+
+def test_filters_env_loaded(monkeypatch):
+    from sellbird.config import load_env
+    monkeypatch.setenv("LEADOCEAN_FILTERS", '{"hqCountry": ["US"]}')
+    assert load_env().leadocean_filters == '{"hqCountry": ["US"]}'

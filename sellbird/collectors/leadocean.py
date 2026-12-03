@@ -14,10 +14,15 @@ a listings provider: one search per ICP phrase and place.
   "United States" is a country, "Austin, TX, United States" is all three.
 - Only companies with at least one mailable contact are asked for, since a
   company Sellbird can't reach is no use to an outbound pipeline.
+- ``LEADOCEAN_FILTERS`` (JSON object, optional) adds fixed filters to every
+  search for this instance, e.g. a size floor and excluded industries:
+  ``{"employeeRange": ["501-1000", "1001-5000"], "excludeKeywords": ["3PL"]}``.
+  Keys are LeadOcean company-search fields; they override the defaults above.
 """
 
 from __future__ import annotations
 
+import json
 import re
 
 import httpx
@@ -53,9 +58,11 @@ def keywords_for(term: str) -> list[str]:
     "Home Services & Landscaping (plumbing, contractors)" ->
     ["Home Services", "Landscaping", "plumbing", "contractors"]
     """
+    # "and" is not a separator: LeadOcean's own industry labels contain it
+    # ("Food and Beverage Manufacturing"), and an exact label matches every
+    # company filed under it.
     head, _, rest = term.partition("(")
-    parts = re.split(r"\s*(?:,|&|/|;|\band\b)\s*", head) + \
-        re.split(r"\s*[,;/]\s*", rest.rstrip(") "))
+    parts = re.split(r"\s*[,&/]\s*", head) + re.split(r"\s*,\s*", rest.rstrip(") "))
     out: list[str] = []
     for part in parts:
         part = part.strip(" ()-.")
@@ -101,6 +108,21 @@ _STATE_NAMES = {
 }
 
 
+def extra_filters(raw: str) -> dict:
+    """Parse LEADOCEAN_FILTERS. A bad value stops the run rather than
+    silently searching without the instance's exclusions."""
+    raw = (raw or "").strip()
+    if not raw:
+        return {}
+    try:
+        value = json.loads(raw)
+    except ValueError as e:
+        raise ProviderExhausted(f"LEADOCEAN_FILTERS is not valid JSON ({e}).") from e
+    if not isinstance(value, dict):
+        raise ProviderExhausted("LEADOCEAN_FILTERS must be a JSON object.")
+    return value
+
+
 class LeadOcean(DiscoveryProvider):
     key = "leadocean"
     label = "LeadOcean"
@@ -115,7 +137,7 @@ class LeadOcean(DiscoveryProvider):
               "net. Company records only; Sellbird still finds and checks "
               "each person's email itself.")
 
-    def body(self, query) -> dict:
+    def body(self, query, env: dict | None = None) -> dict:
         body = {
             "keywords": keywords_for(query.term),
             "hasMailableContacts": True,
@@ -123,6 +145,7 @@ class LeadOcean(DiscoveryProvider):
             "slim": True,
         }
         body.update(location_filters(query.location))
+        body.update(extra_filters((env or {}).get("leadocean_filters", "")))
         return body
 
     async def fetch(self, client: httpx.AsyncClient, env: dict, query) -> list[Business]:
@@ -131,7 +154,7 @@ class LeadOcean(DiscoveryProvider):
             API_URL,
             headers={"x-api-key": env["leadocean_api_key"],
                      "Content-Type": "application/json"},
-            json=self.body(query),
+            json=self.body(query, env),
         )
         if r.status_code in (401, 403):
             raise ProviderExhausted("LeadOcean refused the API key "
