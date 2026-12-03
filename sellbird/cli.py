@@ -1,6 +1,7 @@
 """Sellbird CLI — simple commands to install, setup, run, and manage Sellbird."""
 
 import argparse
+import os
 import asyncio
 import subprocess
 import sys
@@ -1429,8 +1430,9 @@ def main():
 
     # sellbird sending pause|resume|status
     sub = subparsers.add_parser("discover", help="Find businesses matching your ICP")
-    sub.add_argument("--provider", default="osm",
-                     help="Discovery provider (default: osm — free, no account)")
+    sub.add_argument("--provider",
+                     default=os.getenv("SELLBIRD_DISCOVERY_PROVIDER", "").strip() or "osm",
+                     help="Discovery provider (default: SELLBIRD_DISCOVERY_PROVIDER, else osm — free, no account)")
     sub.add_argument("--providers", action="store_true",
                      help="List every provider with cost and setup, then exit")
     sub.add_argument("--estimate", action="store_true",

@@ -25,6 +25,7 @@ import time
 import base64
 import logging
 import math
+import os
 import re
 from html import unescape
 from dataclasses import dataclass, field, replace
@@ -1473,7 +1474,8 @@ PROVIDERS: dict[str, DiscoveryProvider] = {
     )
 }
 
-DEFAULT_PROVIDER = "osm"
+# LHTech fork: SELLBIRD_DISCOVERY_PROVIDER picks the default (e.g. leadocean).
+DEFAULT_PROVIDER = os.getenv("SELLBIRD_DISCOVERY_PROVIDER", "").strip() or "osm"
 
 
 NO_SEARCH_RESULTS = 40102
@@ -2012,3 +2014,8 @@ def provider_menu(env: dict | None = None) -> list[dict]:
         for p in PROVIDERS.values()
     ]
 
+
+# LHTech fork: LeadOcean company search (sellbird/collectors/leadocean.py).
+from sellbird.collectors.leadocean import LeadOcean  # noqa: E402
+
+PROVIDERS[LeadOcean.key] = LeadOcean()
