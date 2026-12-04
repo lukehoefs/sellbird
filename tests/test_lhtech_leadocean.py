@@ -166,3 +166,35 @@ def test_filters_env_loaded(monkeypatch):
     from sellbird.config import load_env
     monkeypatch.setenv("LEADOCEAN_FILTERS", '{"hqCountry": ["US"]}')
     assert load_env().leadocean_filters == '{"hqCountry": ["US"]}'
+
+
+@pytest.mark.parametrize("domain,countries,expected", [
+    ("urc.com.ph", ["US"], True),
+    ("kerryfoods.co.uk", ["US"], True),
+    ("daw.de", ["US"], True),
+    ("lyonsmagnus.com", ["US"], False),
+    ("acme.us", ["US"], False),
+    ("acme.io", ["US"], False),            # generic use, not a country
+    ("kerryfoods.co.uk", ["GB"], False),   # GB's own TLD is .uk
+    ("daw.de", [], False),                 # no country pinned: keep everything
+])
+def test_foreign_domain(domain, countries, expected):
+    from sellbird.collectors.leadocean import foreign_domain
+    assert foreign_domain(domain, countries) is expected
+
+
+def test_fetch_skips_foreign_domains_when_country_pinned():
+    asyncio.run(_test_fetch_skips_foreign())
+
+
+async def _test_fetch_skips_foreign():
+    payload = {"data": [
+        {"company_data": {"company_id": "1", "company_name": "URC",
+                          "company_domain": "urc.com.ph"}},
+        {"company_data": {"company_id": "2", "company_name": "Lyons Magnus",
+                          "company_domain": "lyonsmagnus.com"}},
+    ]}
+    env = {**ENV, "leadocean_filters": '{"hqCountry": ["US"]}'}
+    async with _client(lambda r: httpx.Response(200, json=payload)) as c:
+        out = await LeadOcean().fetch(c, env, DiscoveryQuery(term="Food"))
+    assert [b.domain for b in out] == ["lyonsmagnus.com"]

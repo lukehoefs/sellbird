@@ -18,6 +18,10 @@ a listings provider: one search per ICP phrase and place.
   search for this instance, e.g. a size floor and excluded industries:
   ``{"employeeRange": ["501-1000", "1001-5000"], "excludeKeywords": ["3PL"]}``.
   Keys are LeadOcean company-search fields; they override the defaults above.
+  ``excludeIndustry`` takes exact industry labels and is safer than
+  ``excludeKeywords``, which also matches company descriptions.
+- When a search is pinned to countries (``hqCountry``), a company whose site
+  is on another country's TLD (``.com.ph``, ``.co.uk``, ``.de``) is skipped.
 """
 
 from __future__ import annotations
@@ -108,6 +112,28 @@ _STATE_NAMES = {
 }
 
 
+# Two-letter TLDs used worldwide as generic names, not as a country marker.
+_GENERIC_CCTLDS = {"co", "io", "ai", "me", "tv", "cc", "ly", "gg", "to", "fm", "ws"}
+# Where a country's own TLD differs from its ISO code.
+_CCTLD_FOR = {"GB": "uk"}
+
+
+def foreign_domain(domain: str, countries: list[str]) -> bool:
+    """True when the domain sits on another country's TLD.
+
+    LeadOcean sometimes files a foreign group under a US address
+    (urc.com.ph, yuhong.com.cn, kerryfoods.co.uk); a search pinned to the US
+    should not hand those to the pipeline.
+    """
+    if not countries:
+        return False
+    tld = domain.rsplit(".", 1)[-1].lower()
+    if len(tld) != 2 or tld in _GENERIC_CCTLDS:
+        return False
+    allowed = {_CCTLD_FOR.get(c.upper(), c.lower()) for c in countries}
+    return tld not in allowed
+
+
 def extra_filters(raw: str) -> dict:
     """Parse LEADOCEAN_FILTERS. A bad value stops the run rather than
     silently searching without the instance's exclusions."""
@@ -150,11 +176,13 @@ class LeadOcean(DiscoveryProvider):
 
     async def fetch(self, client: httpx.AsyncClient, env: dict, query) -> list[Business]:
         self.last_cost = 0.0
+        body = self.body(query, env)
+        countries = body.get("hqCountry") or []
         r = await client.post(
             API_URL,
             headers={"x-api-key": env["leadocean_api_key"],
                      "Content-Type": "application/json"},
-            json=self.body(query, env),
+            json=body,
         )
         if r.status_code in (401, 403):
             raise ProviderExhausted("LeadOcean refused the API key "
@@ -172,7 +200,7 @@ class LeadOcean(DiscoveryProvider):
         for item in items:
             data = item.get("company_data") or {}
             domain = normalize_domain(data.get("company_domain") or "")
-            if not domain:
+            if not domain or foreign_domain(domain, countries):
                 continue
             addr = data.get("company_primary_address") or {}
             place = ", ".join(p for p in (addr.get("city"), addr.get("state")) if p)
