@@ -149,6 +149,18 @@ def extra_filters(raw: str) -> dict:
     return value
 
 
+def _error_detail(r: httpx.Response) -> str:
+    """LeadOcean's validation message, e.g. "excludeIndustry: Array must
+    contain at most 50 element(s)"."""
+    try:
+        err = (r.json() or {}).get("error") or {}
+    except ValueError:
+        return r.text[:200] or "no detail"
+    details = [f"{d.get('path')}: {d.get('message')}" for d in err.get("details") or []
+               if isinstance(d, dict)]
+    return "; ".join(details) or err.get("message") or "no detail"
+
+
 class LeadOcean(DiscoveryProvider):
     key = "leadocean"
     label = "LeadOcean"
@@ -191,6 +203,11 @@ class LeadOcean(DiscoveryProvider):
             raise ProviderExhausted("LeadOcean: this month's records are used up.")
         if r.status_code == 429:
             raise ProviderExhausted("LeadOcean is rate limiting this key; try again shortly.")
+        if 400 <= r.status_code < 500:
+            # A rejected request (usually LEADOCEAN_FILTERS) fails every query
+            # the same way: stop, and say what LeadOcean objected to.
+            raise ProviderExhausted(f"LeadOcean rejected the search (HTTP {r.status_code}): "
+                                    f"{_error_detail(r)}. Check LEADOCEAN_FILTERS.")
         r.raise_for_status()
         payload = r.json()
         items = payload.get("data")

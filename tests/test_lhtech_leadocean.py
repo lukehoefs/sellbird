@@ -198,3 +198,15 @@ async def _test_fetch_skips_foreign():
     async with _client(lambda r: httpx.Response(200, json=payload)) as c:
         out = await LeadOcean().fetch(c, env, DiscoveryQuery(term="Food"))
     assert [b.domain for b in out] == ["lyonsmagnus.com"]
+
+
+def test_validation_error_stops_with_leadocean_reason():
+    asyncio.run(_test_validation_error())
+
+
+async def _test_validation_error():
+    body = {"success": False, "error": {"message": "Validation failed", "details": [
+        {"path": "excludeIndustry", "message": "Array must contain at most 50 element(s)"}]}}
+    async with _client(lambda r: httpx.Response(400, json=body)) as c:
+        with pytest.raises(ProviderExhausted, match="excludeIndustry: Array must contain at most 50"):
+            await LeadOcean().fetch(c, ENV, DiscoveryQuery(term="x"))
