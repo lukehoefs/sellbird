@@ -237,3 +237,10 @@ class LeadOcean(DiscoveryProvider):
                 provider=self.key,
             ))
         return out
+
+
+# Register here too: when this module is imported before discover.py, the
+# import at the end of discover.py finds it half-loaded and skips it.
+from sellbird.collectors import discover as _discover  # noqa: E402
+
+_discover.PROVIDERS.setdefault(LeadOcean.key, LeadOcean())

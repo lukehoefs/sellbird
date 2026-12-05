@@ -233,6 +233,15 @@ class Scout:
         offering it again every cycle."""
         entry = self._do_not_contact_entry(domain)
         if not entry:
+            # LHTech fork: a suppressed domain is off limits too, so don't
+            # read its site or look anyone up there (the send gate would
+            # stop the email anyway, after the work was spent).
+            try:
+                if await self.state.suppressed_among([f"probe@{domain}"]):
+                    entry = "suppressed domain"
+            except Exception as e:
+                logger.debug(f"suppression check failed for {domain}: {e}")
+        if not entry:
             return False
         logger.info(f"Scout: {domain} is on compliance.do_not_contact ({entry}); skipping.")
         try:

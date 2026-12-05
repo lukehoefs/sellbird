@@ -2016,6 +2016,11 @@ def provider_menu(env: dict | None = None) -> list[dict]:
 
 
 # LHTech fork: LeadOcean company search (sellbird/collectors/leadocean.py).
-from sellbird.collectors.leadocean import LeadOcean  # noqa: E402
-
-PROVIDERS[LeadOcean.key] = LeadOcean()
+# When leadocean.py is imported first it is only half-loaded here; it then
+# registers itself at its own end instead.
+try:
+    from sellbird.collectors.leadocean import LeadOcean  # noqa: E402
+except ImportError:
+    pass
+else:
+    PROVIDERS[LeadOcean.key] = LeadOcean()

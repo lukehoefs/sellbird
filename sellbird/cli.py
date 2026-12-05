@@ -614,6 +614,43 @@ def cmd_profile(args):
     asyncio.run(_profile())
 
 
+def cmd_contacts(args):
+    """Buyer contacts for companies on file with none yet, from LeadOcean (LHTech fork)."""
+    from sellbird.state import StateManager
+    from sellbird.config import load_config, load_env, live_do_not_contact
+    from sellbird.collectors.people_db import PeopleDbStopped, pull_contacts
+
+    async def _contacts():
+        config = load_config()
+        if args.estimate:
+            rows = await StateManager().companies_needing_prospects(limit=args.companies, stale_days=30)
+            most = len(rows) * args.per_company * 2
+            print(f"\n  {len(rows)} companies need contacts. At most {most} LeadOcean records "
+                  f"({args.per_company} people each, 1 to find + 1 for the email); "
+                  f"capped at {args.max_records}.\n")
+            return
+        try:
+            dnc = live_do_not_contact(config)
+        except Exception:
+            dnc = []
+        try:
+            s = await pull_contacts(StateManager(), load_env().model_dump(), list(config.icp.titles),
+                                    companies=args.companies, per_company=args.per_company,
+                                    max_records=args.max_records, do_not_contact=dnc)
+        except PeopleDbStopped as e:
+            print(f"\n  Stopped: {e}\n")
+            raise SystemExit(1)
+        print(f"\n  Contacts: {s['companies']} companies searched ({s['blocked']} blocked, skipped)")
+        print(f"  {s['people']} people added: {s['verified']} with a verified work email, "
+              f"{s['unsendable']} catch-all (kept, not sendable), {s['no_email']} without one")
+        print(f"  LeadOcean records used: about {s['records']}")
+        if s["stopped"]:
+            print(f"  Stopped early: {s['stopped']}")
+        print()
+
+    asyncio.run(_contacts())
+
+
 def cmd_discover(args):
     """Find businesses. The only stage that spends money, so it estimates first."""
     from sellbird.state import StateManager
@@ -1458,6 +1495,18 @@ def main():
     sub.add_argument("--no-profile", action="store_true",
                      help="Don't profile what was found (profiling is free)")
     sub.set_defaults(func=cmd_discover)
+
+    sub = subparsers.add_parser(
+        "contacts", help="Buyer contacts from LeadOcean for companies with none yet")
+    sub.add_argument("--companies", type=int, default=100,
+                     help="Companies to cover this run (default: 100)")
+    sub.add_argument("--per-company", type=int, default=3,
+                     help="People per company, 1-10 (default: 3)")
+    sub.add_argument("--max-records", type=int, default=2000,
+                     help="Stop after about this many LeadOcean records (default: 2000)")
+    sub.add_argument("--estimate", action="store_true",
+                     help="Print the most records a run could use and exit")
+    sub.set_defaults(func=cmd_contacts)
 
     sub = subparsers.add_parser(
         "profile", help="Read discovered companies' websites (free, no Claude)")
