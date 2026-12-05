@@ -19,7 +19,9 @@ each one's work email.
 
 Env: LEADOCEAN_API_KEY; LEADOCEAN_PEOPLE_TITLES (comma-separated title
 keywords, default: the ICP's titles); LEADOCEAN_PEOPLE_SENIORITY (default
-vp,head,director,manager); LEADOCEAN_PEOPLE_COUNTRY (ISO code, optional).
+vp,head,director,manager); LEADOCEAN_PEOPLE_COUNTRY (ISO code, optional);
+LEADOCEAN_PEOPLE_EMAIL_STATUS (e.g. "verified": only search people already
+verified, so no record goes on someone who cannot be emailed).
 """
 
 from __future__ import annotations
@@ -78,11 +80,20 @@ def _stop_on(r: httpx.Response):
         r.raise_for_status()
 
 
+def email_statuses() -> list[str]:
+    """LEADOCEAN_PEOPLE_EMAIL_STATUS, e.g. "verified": only search people whose
+    email already carries that status, so no record is spent on someone who
+    can't be emailed. Empty: LeadOcean's default (verified or catch-all)."""
+    return _csv("LEADOCEAN_PEOPLE_EMAIL_STATUS")
+
+
 def search_body(domains, titles, seniority, per_company, country="", cursor="") -> dict:
     body = {"domain": list(domains), "title": list(titles), "seniority": list(seniority),
             "maxPerCompany": per_company, "limit": PAGE, "slim": True}
     if country:
         body["country"] = [country]
+    if email_statuses():
+        body["emailStatus"] = email_statuses()
     if cursor:
         body["cursor"] = cursor
     return body
@@ -195,9 +206,15 @@ async def pull_contacts(state, env: dict, icp_titles: list[str], *, companies: i
         found = await search_buyers(client, key, sorted(by_domain), titles, seniority_bands(),
                                     per_company, os.getenv("LEADOCEAN_PEOPLE_COUNTRY", "").strip())
         summary["records"] += len(found)
-        pending = {}
+        # LeadOcean caps per company RECORD, and a group can hold several
+        # records on one domain (one Nestlé domain, many Nestlé records), so
+        # cap per domain here too, keeping the best-ranked.
+        pending, kept = {}, []
         for c in found:
-            pending[c["domain"]] = pending.get(c["domain"], 0) + 1
+            if pending.get(c["domain"], 0) < per_company:
+                pending[c["domain"]] = pending.get(c["domain"], 0) + 1
+                kept.append(c)
+        found = kept
         done = {d for d in by_domain if d not in pending}   # searched, nobody matched
         for c in found:
             company = by_domain.get(c["domain"])

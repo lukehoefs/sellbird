@@ -149,3 +149,27 @@ def test_scout_skips_suppressed_domain():
     assert asyncio.run(scout._skip_listed_company(company, "blocked.com")) is True
     assert scout.state.checked == ["c3"]
     assert asyncio.run(scout._skip_listed_company({"id": "c1"}, "acme.com")) is False
+
+
+def test_per_domain_cap_when_a_group_has_several_records():
+    asyncio.run(_group())
+
+
+async def _group():
+    state = FakeState(COMPANIES[:1])
+    rows = [row(str(i), f"P{i}", "X", "acme.com") for i in range(7)]
+    emails = {str(i): [{"email": f"p{i}@acme.com", "type": "work", "status": "verified"}] for i in range(7)}
+    seen = {}
+    async with transport(rows, emails, seen) as client:
+        s = await pull_contacts(state, {"leadocean_api_key": "k"}, ["x"], per_company=3, client=client)
+    assert len(state.prospects) == 3 and len(seen["enrich"]) == 3
+    assert [p.first_name for p in state.prospects] == ["P0", "P1", "P2"]   # best-ranked kept
+    assert s["records"] == 7 + 3
+
+
+def test_email_status_filter_from_env(monkeypatch):
+    monkeypatch.setenv("LEADOCEAN_PEOPLE_EMAIL_STATUS", "verified")
+    body = people_db.search_body(["a.com"], ["x"], ["vp"], 3)
+    assert body["emailStatus"] == ["verified"]
+    monkeypatch.delenv("LEADOCEAN_PEOPLE_EMAIL_STATUS")
+    assert "emailStatus" not in people_db.search_body(["a.com"], ["x"], ["vp"], 3)
